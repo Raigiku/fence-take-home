@@ -197,3 +197,59 @@ cd backend
 source .venv/bin/activate
 pytest tests/integration -v
 ```
+
+### 9. Example API requests
+
+**Create a covenant** (`POST /v1/covenants`):
+
+```bash
+curl --request POST \
+  --url http://127.0.0.1:8000/v1/covenants \
+  --header 'content-type: application/json' \
+  --data '{
+  "facility_id": "facility-a",
+  "assets": [
+    {
+      "external_id": "EDU-STU-10001",
+      "effective_date": "2024-06-25",
+      "reporting_date": "2026-01-15",
+      "status": "open",
+      "is_eligible": true,
+      "student_id": "STU-10001",
+      "school_id": "SCH-001",
+      "loan_status": "current",
+      "disbursement_amount": 6500,
+      "outstanding_amount": 4875,
+      "repaid_amount": 1625,
+      "interest_rate_percentage": 20.86,
+      "days_past_due": 0,
+      "country": "ES",
+      "amount": 6500
+    },
+    {
+      "external_id": "EDU-STU-10002",
+      "effective_date": "2024-08-15",
+      "reporting_date": "2026-01-15",
+      "status": "open",
+      "is_eligible": true,
+      "student_id": "STU-10002",
+      "school_id": "SCH-002",
+      "loan_status": "current",
+      "disbursement_amount": 12000,
+      "outstanding_amount": 10200,
+      "repaid_amount": 1800,
+      "interest_rate_percentage": 18.54,
+      "days_past_due": 0,
+      "country": "ES",
+      "amount": 12000
+    }
+  ]
+}'
+```
+
+**List covenants** (`GET /v1/covenants`):
+
+```bash
+curl --request GET \
+  --url http://127.0.0.1:8000/v1/covenants
+```
