@@ -1,0 +1,19 @@
+{
+	"folders": [
+		{
+			"path": "../silvaia/ai-workspace"
+		},
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"files.associations": {
+			".env*": "dotenv"
+		},
+		"github.copilot.enable": {
+			"*": true,
+			"dotenv": false
+		}
+	}
+}

@@ -1,0 +1,20 @@
+# Docker
+docker-volumes/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Environment
+.env
+
+# Foundry
+contracts/cache/
+contracts/out/
+contracts/lib/

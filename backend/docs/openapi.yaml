@@ -1,0 +1,384 @@
+openapi: 3.0.3
+info:
+  title: Fence Calculation Agency API
+  description: >-
+    REST API for Fence's Calculation Agency service. Supports ingestion of
+    asset portfolio data, computation of facility-specific effective interest
+    rates, and publication of covenant reports.
+  version: 1.0.0
+  contact:
+    name: Fence Engineering
+
+servers:
+  - url: http://localhost:8000/v1
+    description: Local development
+
+paths:
+  /covenants:
+    post:
+      summary: Compute and publish a covenant report
+      description: >-
+        Accepts a raw portfolio snapshot for the given facility, normalises and
+        validates each asset against the facility's eligibility rules, computes
+        the effective rate, publishes the result, and returns the full covenant
+        report.
+      operationId: computeCovenant
+      tags:
+        - Covenants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ComputeCovenantRequest"
+      responses:
+        "201":
+          description: Covenant computed and published successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CovenantReport"
+              example:
+                id: cov-edu-20260115-001
+                facilityId: facility-a
+                computedAt: "2026-01-15T10:30:00Z"
+                effectiveRate: 19.85
+                status: COMPLIANT
+                threshold: 22.0
+                summary:
+                  totalAssetsEvaluated: 8
+                  assetsIncluded: 4
+                  assetsExcluded: 4
+                includedAssets:
+                  - EDU-STU-10001
+                  - EDU-STU-10002
+                  - EDU-STU-10004
+                  - EDU-STU-10005
+                excludedAssets:
+                  - externalId: EDU-STU-10003
+                    reasons:
+                      - is_eligible is false
+                      - loan_status is delinquent
+                  - externalId: EDU-STU-10006
+                    reasons:
+                      - status is closed
+                      - is_eligible is false
+                  - externalId: EDU-STU-10007
+                    reasons:
+                      - status is OPEN (case mismatch — expected 'open')
+                  - externalId: EDU-STU-10008
+                    reasons:
+                      - interest_rate_percentage is null
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "404":
+          $ref: "#/components/responses/ApplicationError"
+        "500":
+          $ref: "#/components/responses/ApplicationError"
+
+    get:
+      summary: List covenant reports
+      description: >-
+        Returns paginated covenant reports. Filter by facility using the
+        `facilityId` query parameter. Clients can use
+        `sort=-computedAt&limit=1` to retrieve the latest report.
+      operationId: listCovenants
+      tags:
+        - Covenants
+      parameters:
+        - name: facilityId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional facility identifier to filter reports by. Omit to list all facilities.
+        - name: sort
+          in: query
+          schema:
+            type: string
+            default: -computedAt
+          description: Sort order. Prefix `-` for descending.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+          description: Page size.
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+          description: Page number.
+      responses:
+        "200":
+          description: Paginated list of covenant reports.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedCovenantReports"
+        "404":
+          $ref: "#/components/responses/ApplicationError"
+        "500":
+          $ref: "#/components/responses/ApplicationError"
+
+components:
+  schemas:
+    ComputeCovenantRequest:
+      type: object
+      required:
+        - facilityId
+        - assets
+      properties:
+        facilityId:
+          type: string
+          enum:
+            - facility-a
+            - facility-b
+            - facility-c
+          description: Identifier of the facility to compute the covenant for.
+        assets:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+          minItems: 1
+          description: Raw portfolio snapshot exported by the originator.
+      example:
+        facilityId: facility-a
+        assets:
+          - external_id: EDU-STU-10001
+            effective_date: "2024-06-25"
+            status: open
+            is_eligible: true
+            loan_status: current
+            outstanding_amount: 4875.00
+            interest_rate_percentage: 20.86
+            amount: 6500.00
+
+    CovenantReport:
+      type: object
+      required:
+        - id
+        - facilityId
+        - computedAt
+        - effectiveRate
+        - status
+        - threshold
+        - summary
+        - includedAssets
+        - excludedAssets
+      properties:
+        id:
+          type: string
+          description: Unique identifier for this covenant report.
+          example: cov-edu-20260115-001
+        facilityId:
+          type: string
+          description: Identifier of the facility the report belongs to.
+          example: facility-a
+        computedAt:
+          type: string
+          format: date-time
+          description: UTC timestamp when the rate was computed.
+          example: "2026-01-15T10:30:00Z"
+        effectiveRate:
+          type: number
+          format: double
+          description: Computed effective rate as a percentage, 2 decimal places.
+          example: 19.85
+        status:
+          type: string
+          enum:
+            - COMPLIANT
+            - BREACH
+          description: Covenant compliance status. BREACH means the effective rate met or exceeded the threshold, or no assets were eligible.
+          example: COMPLIANT
+        threshold:
+          type: number
+          format: double
+          description: Facility-specific covenant threshold percentage.
+          example: 22.0
+        summary:
+          $ref: "#/components/schemas/CovenantSummary"
+        includedAssets:
+          type: array
+          items:
+            type: string
+          description: List of external_ids that passed all eligibility criteria.
+          example:
+            - EDU-STU-10001
+            - EDU-STU-10002
+        excludedAssets:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExcludedAsset"
+          description: List of assets excluded with reason(s).
+        anchorReceipt:
+          $ref: "#/components/schemas/AnchorReceipt"
+        onChainCovenant:
+          $ref: "#/components/schemas/OnChainCovenant"
+
+    AnchorReceipt:
+      type: object
+      description: Receipt from the on-chain anchoring transaction.
+      properties:
+        txHash:
+          type: string
+          description: Hex-encoded transaction hash.
+          example: "0xabc123..."
+        blockNumber:
+          type: integer
+          description: Block number where the transaction was mined.
+          example: 42
+        onChainHash:
+          type: string
+          description: Hex-encoded SHA-256 hash of the report's canonical JSON.
+          example: "a3f2c9..."
+        onChainRate:
+          type: number
+          format: double
+          description: Effective rate stored on-chain (percentage, 2 decimal places).
+          example: 19.85
+
+    OnChainCovenant:
+      type: object
+      description: Covenant data read directly from the smart contract.
+      properties:
+        rate:
+          type: number
+          format: double
+          description: Effective interest rate stored on-chain (percentage, 2 decimal places).
+          example: 19.85
+        reportHash:
+          type: string
+          description: Hex-encoded SHA-256 hash of the report's canonical JSON.
+          example: "a3f2c9..."
+        timestamp:
+          type: integer
+          description: Unix timestamp (block.timestamp) when the covenant was published.
+          example: 1705312200
+
+    CovenantSummary:
+      type: object
+      required:
+        - totalAssetsEvaluated
+        - assetsIncluded
+        - assetsExcluded
+      properties:
+        totalAssetsEvaluated:
+          type: integer
+          description: Total number of assets in the submitted portfolio.
+          example: 8
+        assetsIncluded:
+          type: integer
+          description: Number of assets that passed eligibility criteria.
+          example: 4
+        assetsExcluded:
+          type: integer
+          description: Number of assets that failed eligibility criteria.
+          example: 4
+
+    ExcludedAsset:
+      type: object
+      required:
+        - externalId
+        - reasons
+      properties:
+        externalId:
+          type: string
+          description: The asset's external identifier.
+          example: EDU-STU-10003
+        reasons:
+          type: array
+          items:
+            type: string
+          description: Human-readable reasons for exclusion.
+          example:
+            - is_eligible is false
+            - loan_status is delinquent
+
+    PaginatedCovenantReports:
+      type: object
+      required:
+        - totalItems
+        - itemsPerPage
+        - totalPages
+        - currentPage
+        - data
+      properties:
+        totalItems:
+          type: integer
+          example: 12
+        itemsPerPage:
+          type: integer
+          example: 20
+        totalPages:
+          type: integer
+          example: 1
+        currentPage:
+          type: integer
+          example: 1
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CovenantReport"
+
+    ValidationError:
+      type: object
+      required:
+        - code
+        - errors
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+          description: Map of field paths to error messages.
+          example:
+            "assets[0].external_id": "required field missing"
+
+    ApplicationError:
+      type: object
+      required:
+        - userVisible
+        - message
+        - errorCode
+      properties:
+        userVisible:
+          type: boolean
+          description: Whether the message is safe to display to end users.
+          example: false
+        message:
+          type: string
+          description: Human-readable error message.
+          example: Facility not found
+        errorCode:
+          type: string
+          description: Machine-readable error code for programmatic handling.
+          example: ErrorCodeFacilityNotFound
+        data:
+          type: object
+          nullable: true
+          description: Optional extra context about the error.
+
+  responses:
+    ValidationError:
+      description: Request validation failure.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationError"
+
+    ApplicationError:
+      description: Application or business logic failure.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApplicationError"
